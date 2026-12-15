@@ -1,0 +1,280 @@
+/*
+ * Lampa plugin: «Нова адреса Lampa»
+ * Налаштування → Нова адреса Lampa → «Встановити нову адресу».
+ *
+ * - Lampa для ПК (Electron, Lampa.exe): адреса змінюється через electronAPI.store('lampaUrl')
+ *   і запам'ятовується — наступні запуски вже з нової адреси.
+ * - LG webOS, Samsung Tizen, Android, браузер: перехід на нову адресу (window.location.href).
+ * - Акаунт CUB передається в частині адреси після # (на сервер не надсилається).
+ *
+ * Чистий ES5 — для старих телевізорів.
+ */
+(function () {
+    'use strict';
+
+    if (window.__zorya_redirect_core) return;
+    window.__zorya_redirect_core = true;
+
+    var DEFAULT_URL = 'https://zorya-tv.pages.dev/';
+    var COMPONENT = 'zorya_new_address';
+    var URL_PARAM = 'zorya_new_url';
+
+    var icon = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+        '<path d="M14 4h6v6M20 4l-9 9M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" ' +
+        'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    // ---------- Адреса ----------
+    function normalize(url) {
+        url = String(url || '').replace(/^\s+|\s+$/g, '');
+        if (!url) return DEFAULT_URL;
+        if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+        if (!/\/$/.test(url) && url.split('/').length <= 3) url += '/';
+        return url;
+    }
+
+    var PERM = 'zorya_new_permanent';     // 'true' — завжди відкривати нову адресу
+    var SENT = 'zorya_new_account_sent';  // акаунт уже передано — більше не передаємо
+
+    function lsSet(name, value) {
+        try { window.localStorage.setItem(name, value); } catch (e) {}
+    }
+
+    function getUrl() {
+        var v = null;
+        try { v = window.localStorage.getItem(URL_PARAM); } catch (e) {}
+        return normalize(v || DEFAULT_URL);
+    }
+
+    // Журнал для діагностики: що плагін зробив під час останнього запуску
+    function log(text) {
+        var d = new Date();
+        var t = d.getDate() + '.' + (d.getMonth() + 1) + ' ' + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+        lsSet('zorya_new_log', t + ' — ' + text);
+    }
+
+    function isPermanent() {
+        return lsGet(PERM) === 'true';
+    }
+
+    function setPermanent(on) {
+        lsSet(PERM, on ? 'true' : 'false');
+        try { if (window.Lampa && Lampa.Storage) Lampa.Storage.set(PERM, on ? true : false); } catch (e) {}
+        lsSet(PERM, on ? 'true' : 'false');
+    }
+
+    // ---------- Акаунт CUB -> #zorya_move=... ----------
+    function lsGet(name) {
+        try { return window.localStorage.getItem(name); } catch (e) { return null; }
+    }
+
+    function b64url(str) {
+        var b = window.btoa(unescape(encodeURIComponent(str)));
+        return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function withAccount(url) {
+        try {
+            var acc = lsGet('account');
+            if (!acc) return url;
+            var parsed = JSON.parse(acc);
+            if (!parsed || !parsed.token) return url;
+            var data = { v: 1, a: acc };
+            var email = lsGet('account_email');
+            var user = lsGet('account_user');
+            if (email) data.e = email;
+            if (user) data.u = user;
+            return url.split('#')[0] + '#zorya_move=' + b64url(JSON.stringify(data));
+        } catch (e) {
+            return url;
+        }
+    }
+
+    // ---------- Встановити ----------
+    function noty(text) {
+        try { Lampa.Noty.show(text); } catch (e) {}
+    }
+
+    function apply() {
+        var url = getUrl();
+        var full = lsGet(SENT) === 'true' ? url : withAccount(url);
+
+        setPermanent(true);
+        if (full !== url) lsSet(SENT, 'true');
+
+        noty('Встановлюємо: ' + url);
+
+        // Lampa для ПК (Electron): переходи сторінки там заблоковані, змінюємо адресу самого застосунку
+        var api = window.electronAPI;
+        if (api && api.store && api.store.set) {
+            try {
+                // зберігаємо чисту адресу (без даних акаунта після #) — вона запам'ятовується в config.json
+                var p = api.store.set('lampaUrl', url);
+                if (p && p.then) p.then(null, function () { window.location.href = full; });
+                return;
+            } catch (e) {}
+        }
+
+        log('натиснуто «Встановити», автоперехід увімкнено');
+
+        // Телевізори, Android, браузер. Пауза — щоб ТВ встиг зберегти налаштування
+        setTimeout(function () {
+            try {
+                window.location.href = full;
+            } catch (e) {
+                try { window.location.replace(full); } catch (e2) {}
+            }
+        }, 600);
+
+        setTimeout(function () {
+            noty('Не вдалося перейти автоматично. Відкрийте вручну: ' + url);
+        }, 6000);
+    }
+
+    // ---------- Налаштування ----------
+    function addSettings() {
+        Lampa.SettingsApi.addComponent({
+            component: COMPONENT,
+            name: 'Нова адреса Lampa',
+            icon: icon
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: COMPONENT,
+            param: {
+                name: URL_PARAM,
+                type: 'input',
+                values: '',
+                placeholder: DEFAULT_URL,
+                'default': DEFAULT_URL
+            },
+            field: {
+                name: 'Адреса',
+                description: 'За замовчуванням: ' + DEFAULT_URL
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: COMPONENT,
+            param: {
+                name: 'zorya_new_apply',
+                type: 'static'
+            },
+            field: {
+                name: 'Встановити нову адресу',
+                description: 'Натисніть, щоб перейти на нову адресу Lampa разом з акаунтом'
+            },
+            onRender: function (item) {
+                item.on('hover:enter', apply);
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: COMPONENT,
+            param: {
+                name: 'zorya_new_status',
+                type: 'static'
+            },
+            field: {
+                name: 'Стан',
+                description: 'Автоперехід: ' + (isPermanent() ? 'увімкнено' : 'вимкнено') +
+                    '. Останній запуск: ' + (lsGet('zorya_new_log') || 'ще не було')
+            }
+        });
+
+        Lampa.SettingsApi.addParam({
+            component: COMPONENT,
+            param: {
+                name: PERM,
+                type: 'trigger',
+                'default': false
+            },
+            field: {
+                name: 'Завжди відкривати нову адресу',
+                description: 'Вмикається кнопкою вище. Щоб скасувати під час запуску — натисніть «Назад» або «Вниз»'
+            }
+        });
+    }
+
+    function start() {
+        try { addSettings(); } catch (e) { console.log('zorya-new-address', e); }
+        // друга спроба після запуску Lampa
+        try { autoRedirect('після запуску Lampa'); } catch (e) {}
+    }
+
+    // ---------- Автоперехід при кожному запуску (після натискання кнопки) ----------
+    var host = '';
+    try { host = String(window.location.hostname || '').toLowerCase(); } catch (e) {}
+
+    function sameAsTarget() {
+        var t = getUrl().replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+        return t === host;
+    }
+
+    var redirectStarted = false;
+
+    function autoRedirect(when) {
+        if (redirectStarted) return;
+        // усередині самої Зорі (і на її http-дзеркалі) нікуди не переходимо — інакше по колу
+        if (window.zorya_tv || sameAsTarget()) return;
+        if (!isPermanent()) {
+            log('плагін запущено (' + when + '), автоперехід вимкнено');
+            return;
+        }
+        redirectStarted = true;
+        log('плагін запущено (' + when + '), відкриваю нову адресу');
+
+        // Lampa для ПК: адреса вже збережена в самій програмі — просто перевіряємо, що вона нова
+        var api = window.electronAPI;
+        if (api && api.store && api.store.set) {
+            try { api.store.set('lampaUrl', getUrl()); } catch (e) {}
+            return;
+        }
+
+        var cancelled = false;
+        var box = null;
+        var BACK = { 8: 1, 27: 1, 40: 1, 461: 1, 10009: 1, 29461: 1 }; // Backspace, Esc, Вниз, LG/Samsung «Назад»
+
+        function onKey(e) {
+            var code = e.keyCode || e.which;
+            if (!BACK[code]) return;
+            cancelled = true;
+            setPermanent(false);
+            log('автоперехід скасовано кнопкою');
+            document.removeEventListener('keydown', onKey, true);
+            if (box && box.parentNode) box.parentNode.removeChild(box);
+            if (e.preventDefault) e.preventDefault();
+            noty('Автоперехід вимкнено. Увімкнути: Налаштування → Нова адреса Lampa');
+        }
+        document.addEventListener('keydown', onKey, true);
+
+        function show() {
+            if (!document.body || cancelled) return;
+            box = document.createElement('div');
+            box.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483647;' +
+                'background:#0d0d12;color:#fff;font-family:Arial,Helvetica,sans-serif;text-align:center;' +
+                'padding-top:38vh;box-sizing:border-box;font-size:2em';
+            box.innerHTML = 'Відкриваємо нову адресу Lampa…' +
+                '<div style="font-size:0.55em;opacity:0.6;margin-top:1em">«Назад» або «Вниз» — залишитись тут</div>';
+            document.body.appendChild(box);
+        }
+        if (document.body) show();
+        else document.addEventListener('DOMContentLoaded', show, false);
+
+        setTimeout(function () {
+            if (cancelled) return;
+            var url = getUrl();
+            try { window.location.href = url; } catch (e) {
+                try { window.location.replace(url); } catch (e2) {}
+            }
+        }, 800);
+    }
+
+    try { autoRedirect('під час завантаження'); } catch (e) {}
+
+    if (window.appready) start();
+    else {
+        Lampa.Listener.follow('app', function (e) {
+            if (e.type === 'ready') start();
+        });
+    }
+})();

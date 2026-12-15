@@ -1,0 +1,5 @@
+<svg width="110" height="104" viewBox="0 0 110 104" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Зоря ТВ: star logo -->
+<defs><linearGradient id="zs-g" x1="55" y1="0" x2="55" y2="104" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#FFF1D6"/><stop offset="0.75" stop-color="#C7B8FF"/><stop offset="1" stop-color="#5FE0D2"/></linearGradient></defs>
+<g fill="url(#zs-g)"><path fill-rule="evenodd" opacity=".55" d="M55 16a38 38 0 1 1 0 76a38 38 0 1 1 0-76ZM55 19.2a34.8 34.8 0 1 0 0 69.6a34.8 34.8 0 1 0 0-69.6Z"/><path d="M55 5Q60.28 48.12 99 54Q60.28 59.88 55 103Q49.72 59.88 11 54Q49.72 48.12 55 5Z"/><path d="M92 4Q93.54 13.46 103 15Q93.54 16.54 92 26Q90.46 16.54 81 15Q90.46 13.46 92 4Z"/><path d="M18 84Q19.12 89.88 25 91Q19.12 92.12 18 98Q16.88 92.12 11 91Q16.88 89.88 18 84Z"/></g>
+</svg>
